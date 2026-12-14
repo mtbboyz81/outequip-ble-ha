@@ -1,0 +1,23 @@
+sed: custom-integrations/outequip/TEST_RESULTS.txt: No such file or directory
+test_age_and_missing_state (test_v020.CoordinatorTests.test_age_and_missing_state) ... ok
+test_blocked_ignition_never_connects (test_v020.CoordinatorTests.test_blocked_ignition_never_connects) ... ok
+test_busy_does_not_queue (test_v020.CoordinatorTests.test_busy_does_not_queue) ... ok
+test_connection_retry_then_close (test_v020.CoordinatorTests.test_connection_retry_then_close) ... ok
+test_failed_command_invalidates_state_no_replay (test_v020.CoordinatorTests.test_failed_command_invalidates_state_no_replay) ... ok
+test_failed_refresh_preserves_timestamp (test_v020.CoordinatorTests.test_failed_refresh_preserves_timestamp) ... ok
+test_partial_merge_does_not_freshen_old_field_or_reuse_mode (test_v020.CoordinatorTests.test_partial_merge_does_not_freshen_old_field_or_reuse_mode) ... ok
+test_poll_backoff (test_v020.CoordinatorTests.test_poll_backoff) ... ok
+test_candidate_timeout_is_not_zero (test_v020.ProtocolTests.test_candidate_timeout_is_not_zero) ... ok
+test_capture_reads_only_zero_is_raw (test_v020.ProtocolTests.test_capture_reads_only_zero_is_raw) ... ok
+test_interlock (test_v020.ProtocolTests.test_interlock) ... ok
+test_no_new_writes (test_v020.ProtocolTests.test_no_new_writes) ... ok
+test_no_replay_on_mismatch (test_v020.ProtocolTests.test_no_replay_on_mismatch) ... ok
+test_partial_snapshot (test_v020.ProtocolTests.test_partial_snapshot) ... ok
+test_registry_and_encoding (test_v020.ProtocolTests.test_registry_and_encoding) ... ok
+test_snapshot_baseline_and_field_times (test_v020.ProtocolTests.test_snapshot_baseline_and_field_times) ... ok
+test_verified_off (test_v020.ProtocolTests.test_verified_off) ... ok
+
+----------------------------------------------------------------------
+Ran 17 tests in 0.052s
+
+OK

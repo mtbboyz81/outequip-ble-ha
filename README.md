@@ -19,3 +19,9 @@ read back, but a response does not prove physical load or equipment behavior.
 To test the protocol and coordinator with simulated devices, run
 `python3 -m unittest discover -s tests -v`. Successful simulation does not
 establish Home Assistant compatibility or hardware safety.
+
+## 0.2.0-dev.1 development overlay
+
+This development update adds conservative protocol-register metadata, an opt-in raw diagnostic capture, per-field freshness and communication diagnostics, bounded connection-establishment retry, failed-poll backoff, and transport counters. It adds no new setting writes. Automatic polling remains disabled by default and still requires a configured ignition interlock.
+
+Candidate register values are raw and unverified. The capture button is disabled by default. Physical BLE behavior, Home Assistant runtime loading, controller coexistence, climate writes, and vehicle operation remain unvalidated. See [PROTOCOL.md](PROTOCOL.md), [VALIDATION.md](VALIDATION.md), and [ROADMAP.md](ROADMAP.md).
