@@ -2,7 +2,7 @@
   "domain": "outequip_ble",
   "name": "OutEquip BLE (experimental)",
   "codeowners": [],
-  "version": "0.1.0",
+  "version": "0.2.0-dev.1",
   "config_flow": true,
   "documentation": "https://github.com/mtbboyz81/outequip-ble-ha",
   "issue_tracker": "https://github.com/mtbboyz81/outequip-ble-ha/issues",
