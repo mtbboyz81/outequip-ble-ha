@@ -1,0 +1,37 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "OutEquip BLE (experimental)",
+        "description": "Enter the verified AC Bluetooth address. This setup does not connect. Polling is off by default. If enabled, a trusted ignition sensor must say off; verify the sensor and test dial coexistence first.",
+        "data": {
+          "address": "OutEquip Bluetooth address",
+          "ignition_entity": "Ignition binary sensor (optional; on means dial may be active)",
+          "poll_seconds": "Poll interval in seconds (0 disables; minimum 60 when enabled)"
+        }
+      }
+    },
+    "error": {
+      "invalid_address": "Enter a full Bluetooth MAC address.",
+      "invalid_ignition": "Enter a binary_sensor entity ID or leave it blank.",
+      "poll_requires_ignition": "Automatic polling requires an ignition sensor and an interval of at least 60 seconds."
+    },
+    "abort": {"already_configured": "This address is already configured."}
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "OutEquip polling and ignition interlock",
+        "description": "Polling opens short BLE connections. The ignition entity must reliably be off before connecting. A state of unknown, unavailable, or on blocks connections.",
+        "data": {
+          "ignition_entity": "Ignition binary sensor (optional)",
+          "poll_seconds": "Polling interval in seconds (0 disables; minimum 60 when enabled)"
+        }
+      }
+    },
+    "error": {
+      "invalid_ignition": "Enter a binary_sensor entity ID or leave it blank.",
+      "poll_requires_ignition": "Automatic polling requires an ignition sensor and an interval of at least 60 seconds."
+    }
+  }
+}

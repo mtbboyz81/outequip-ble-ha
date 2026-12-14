@@ -1,0 +1,130 @@
+"""Home Assistant interface stubs test lifecycle/locking without production HA."""
+import asyncio
+import importlib
+import importlib.util
+from pathlib import Path
+import sys
+import types
+import unittest
+import voluptuous
+from unittest.mock import AsyncMock, patch
+
+ROOT = Path(__file__).parents[1] / "custom_components/outequip_ble"
+
+
+class Coordinator:
+    def __init__(self, hass, logger, *, name):
+        self.hass, self.name, self.data = hass, name, None
+    def async_set_updated_data(self, data): self.data = data
+    def async_update_listeners(self): pass
+
+
+class Flow:
+    def __init_subclass__(cls, **kwargs): pass
+
+
+def fake_modules():
+    names = ["homeassistant", "homeassistant.components", "homeassistant.components.bluetooth",
+             "homeassistant.const", "homeassistant.core", "homeassistant.exceptions",
+             "homeassistant.helpers", "homeassistant.helpers.event",
+             "homeassistant.helpers.update_coordinator", "homeassistant.config_entries"]
+    result = {name: types.ModuleType(name) for name in names}
+    # The HA 2026.12 runtime supplies probatio; local stubs use its compatible
+    # voluptuous API for schema shape checks, not as a deployment dependency.
+    result["probatio"] = voluptuous
+    for name in ("homeassistant", "homeassistant.components", "homeassistant.helpers"):
+        result[name].__path__ = []
+    result["homeassistant"].config_entries = result["homeassistant.config_entries"]
+    result["homeassistant.config_entries"].ConfigFlow = Flow
+    result["homeassistant.config_entries"].OptionsFlow = Flow
+    result["homeassistant.components"].bluetooth = result["homeassistant.components.bluetooth"]
+    result["homeassistant.components.bluetooth"].async_ble_device_from_address = lambda *a, **kw: object()
+    result["homeassistant.components.bluetooth"].async_address_present = lambda *a, **kw: True
+    result["homeassistant.const"].Platform = types.SimpleNamespace(CLIMATE="climate", SENSOR="sensor", BUTTON="button")
+    result["homeassistant.core"].HomeAssistant = object
+    result["homeassistant.exceptions"].HomeAssistantError = type("HomeAssistantError", (Exception,), {})
+    result["homeassistant.helpers.event"].async_track_time_interval = lambda *args: lambda: None
+    result["homeassistant.helpers.update_coordinator"].DataUpdateCoordinator = Coordinator
+    return result
+
+
+class TestCoordinator(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        self.modules = patch.dict(sys.modules, fake_modules())
+        self.modules.start(); self.addCleanup(self.modules.stop)
+        spec = importlib.util.spec_from_file_location("outequip_test", ROOT / "__init__.py",
+                                                      submodule_search_locations=[str(ROOT)])
+        self.integration = importlib.util.module_from_spec(spec)
+        sys.modules[spec.name] = self.integration
+        self.addCleanup(lambda: [sys.modules.pop(k, None) for k in list(sys.modules) if k.startswith("outequip_test")])
+        spec.loader.exec_module(self.integration)
+        self.state = types.SimpleNamespace(state="off")
+        self.hass = types.SimpleNamespace(
+            states=types.SimpleNamespace(get=lambda entity: self.state),
+            config_entries=types.SimpleNamespace(async_forward_entry_setups=AsyncMock(),
+                                                  async_unload_platforms=AsyncMock(return_value=True)),
+        )
+        self.entry = types.SimpleNamespace(
+            data={"address": "AA:BB:CC:DD:EE:FF", "ignition_entity": "binary_sensor.ignition", "poll_seconds": 0},
+            options={}, async_on_unload=lambda fn: None, add_update_listener=lambda fn: lambda: None,
+        )
+
+    async def test_setup_creates_no_bluetooth_client(self):
+        with patch.object(self.integration, "BleakClient") as client:
+            await self.integration.async_setup_entry(self.hass, self.entry)
+            client.assert_not_called()
+
+    async def test_ignition_unknown_and_on_block_connections(self):
+        coordinator = self.integration.OutEquipCoordinator(self.hass, self.entry)
+        for state in ("on", "unknown", "unavailable"):
+            self.state.state = state
+            with patch.object(self.integration, "BleakClient") as client:
+                with self.assertRaises(self.integration.HomeAssistantError):
+                    await coordinator.exchange()
+                client.assert_not_called()
+
+    async def test_busy_does_not_queue_an_operation(self):
+        coordinator = self.integration.OutEquipCoordinator(self.hass, self.entry)
+        async with coordinator.lock:
+            with patch.object(self.integration, "BleakClient") as client:
+                with self.assertRaises(self.integration.HomeAssistantError):
+                    await coordinator.exchange()
+                client.assert_not_called()
+
+    async def test_connection_is_closed_after_success(self):
+        coordinator = self.integration.OutEquipCoordinator(self.hass, self.entry)
+        class FakeClient:
+            entered = False
+            exited = False
+            def __init__(self, device, timeout): pass
+            async def __aenter__(self): FakeClient.entered = True; return self
+            async def __aexit__(self, *args): FakeClient.exited = True
+        class FakeSession:
+            def __init__(self, client, gate): self.gate = gate
+            async def start(self): self.gate()
+            async def snapshot(self): return types.SimpleNamespace(observed_at=0)
+        with patch.object(self.integration, "BleakClient", FakeClient), patch.object(self.integration, "Session", FakeSession):
+            await coordinator.exchange()
+        self.assertTrue(FakeClient.entered and FakeClient.exited)
+
+    async def test_no_automatic_poll_without_gate(self):
+        self.entry.data["ignition_entity"] = ""
+        coordinator = self.integration.OutEquipCoordinator(self.hass, self.entry)
+        with patch.object(self.integration, "BleakClient") as client:
+            await coordinator.poll(None)
+            client.assert_not_called()
+
+    def test_config_never_enables_unguarded_polling(self):
+        flow = importlib.import_module("outequip_test.config_flow")
+        valid = {"address": "AA:BB:CC:DD:EE:FF", "ignition_entity": "", "poll_seconds": 60}
+        self.assertEqual(flow.check(valid)[1], "poll_requires_ignition")
+        valid["ignition_entity"] = "binary_sensor.ignition"
+        self.assertIsNone(flow.check(valid)[1])
+        valid["poll_seconds"] = 1
+        self.assertEqual(flow.check(valid)[1], "poll_requires_ignition")
+
+    def test_manual_config_schema_defaults_to_no_polling(self):
+        flow = importlib.import_module("outequip_test.config_flow")
+        result = flow.schema()({"address": "AA:BB:CC:DD:EE:FF"})
+        self.assertEqual(result["poll_seconds"], 0)
+        self.assertEqual(result["ignition_entity"], "")
