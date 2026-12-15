@@ -15,7 +15,7 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 
-from .const import CONF_ADDRESS, CONF_IGNITION_ENTITY, CONF_POLL_SECONDS, STALE_SECONDS
+from .const import CONF_ADDRESS, CONF_IGNITION_ENTITY, CONF_POLL_SECONDS, DEFAULT_POLL_SECONDS, STALE_SECONDS
 from .protocol import ProtocolError, Session
 
 _LOGGER = logging.getLogger(__name__)
@@ -29,7 +29,7 @@ class OutEquipCoordinator(DataUpdateCoordinator):
         self.entry = entry
         self.address = entry.data[CONF_ADDRESS]
         self.gate = entry.options.get(CONF_IGNITION_ENTITY, entry.data.get(CONF_IGNITION_ENTITY, ''))
-        self.period = entry.options.get(CONF_POLL_SECONDS, entry.data.get(CONF_POLL_SECONDS, 0))
+        self.period = entry.options.get(CONF_POLL_SECONDS, entry.data.get(CONF_POLL_SECONDS, DEFAULT_POLL_SECONDS if self.gate else 0))
         self.lock = asyncio.Lock()
         self.data = None
         self.last_error = None

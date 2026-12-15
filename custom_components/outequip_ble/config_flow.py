@@ -5,7 +5,14 @@ import re
 import probatio as vol
 from homeassistant import config_entries
 
-from .const import CONF_ADDRESS, CONF_IGNITION_ENTITY, CONF_POLL_SECONDS, DOMAIN
+from .const import CONF_ADDRESS, CONF_IGNITION_ENTITY, CONF_POLL_SECONDS, DEFAULT_POLL_SECONDS, DOMAIN
+
+
+def default_poll_seconds(defaults):
+    """Recommend two-minute refresh only when an interlock is present."""
+    if CONF_POLL_SECONDS in defaults:
+        return defaults[CONF_POLL_SECONDS]
+    return DEFAULT_POLL_SECONDS if defaults.get(CONF_IGNITION_ENTITY, "").strip() else 0
 
 
 def schema(defaults=None):
@@ -13,7 +20,7 @@ def schema(defaults=None):
     return vol.Schema({
         vol.Required(CONF_ADDRESS, default=defaults.get(CONF_ADDRESS, "")): str,
         vol.Optional(CONF_IGNITION_ENTITY, default=defaults.get(CONF_IGNITION_ENTITY, "")): str,
-        vol.Required(CONF_POLL_SECONDS, default=defaults.get(CONF_POLL_SECONDS, 0)):
+        vol.Required(CONF_POLL_SECONDS, default=default_poll_seconds(defaults)):
             vol.All(vol.Coerce(int), vol.Range(min=0, max=3600)),
     })
 
@@ -21,7 +28,7 @@ def schema(defaults=None):
 def options_schema(defaults):
     return vol.Schema({
         vol.Optional(CONF_IGNITION_ENTITY, default=defaults.get(CONF_IGNITION_ENTITY, "")): str,
-        vol.Required(CONF_POLL_SECONDS, default=defaults.get(CONF_POLL_SECONDS, 0)):
+        vol.Required(CONF_POLL_SECONDS, default=default_poll_seconds(defaults)):
             vol.All(vol.Coerce(int), vol.Range(min=0, max=3600)),
     })
 

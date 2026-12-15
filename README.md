@@ -25,3 +25,7 @@ establish Home Assistant compatibility or hardware safety.
 This development update adds conservative protocol-register metadata, an opt-in raw diagnostic capture, per-field freshness and communication diagnostics, bounded connection-establishment retry, failed-poll backoff, and transport counters. It adds no new setting writes. Automatic polling remains disabled by default and still requires a configured ignition interlock.
 
 Candidate register values are raw and unverified. The capture button is disabled by default. Physical BLE behavior, Home Assistant runtime loading, controller coexistence, climate writes, and vehicle operation remain unvalidated. See [PROTOCOL.md](PROTOCOL.md), [VALIDATION.md](VALIDATION.md), and [ROADMAP.md](ROADMAP.md).
+
+## 0.2.0-dev.2 guarded polling
+
+When a verified ignition interlock is configured, the setup/options flow recommends a 120-second read-only refresh interval. Without an interlock, polling remains disabled. The five-minute freshness window allows a missed poll without immediately blanking the climate card. Polling and dial coexistence still require supervised hardware validation.
