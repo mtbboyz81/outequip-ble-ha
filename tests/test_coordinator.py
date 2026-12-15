@@ -128,3 +128,8 @@ class TestCoordinator(unittest.IsolatedAsyncioTestCase):
         result = flow.schema()({"address": "AA:BB:CC:DD:EE:FF"})
         self.assertEqual(result["poll_seconds"], 0)
         self.assertEqual(result["ignition_entity"], "")
+
+    def test_config_schema_recommends_two_minute_poll_with_ignition(self):
+        flow = importlib.import_module("outequip_test.config_flow")
+        result = flow.schema({"ignition_entity": "binary_sensor.ignition"})({"address": "AA:BB:CC:DD:EE:FF"})
+        self.assertEqual(result["poll_seconds"], 120)

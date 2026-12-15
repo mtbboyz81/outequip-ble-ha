@@ -7,7 +7,7 @@
         "data": {
           "address": "OutEquip Bluetooth address",
           "ignition_entity": "Ignition binary sensor (optional; on means dial may be active)",
-          "poll_seconds": "Poll interval in seconds (0 disables; minimum 60 when enabled)"
+          "poll_seconds": "Poll interval in seconds (120 recommended; 0 disables; minimum 60 when enabled)"
         }
       }
     },
@@ -25,7 +25,7 @@
         "description": "Polling opens short BLE connections. The ignition entity must reliably be off before connecting. A state of unknown, unavailable, or on blocks connections.",
         "data": {
           "ignition_entity": "Ignition binary sensor (optional)",
-          "poll_seconds": "Polling interval in seconds (0 disables; minimum 60 when enabled)"
+          "poll_seconds": "Polling interval in seconds (120 recommended; 0 disables; minimum 60 when enabled)"
         }
       }
     },
