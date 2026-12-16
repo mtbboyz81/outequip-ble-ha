@@ -70,7 +70,7 @@ class TestCoordinator(unittest.IsolatedAsyncioTestCase):
         )
 
     async def test_setup_creates_no_bluetooth_client(self):
-        with patch.object(self.integration, "BleakClient") as client:
+        with patch.object(self.integration, "establish_connection") as client:
             await self.integration.async_setup_entry(self.hass, self.entry)
             client.assert_not_called()
 
@@ -78,7 +78,7 @@ class TestCoordinator(unittest.IsolatedAsyncioTestCase):
         coordinator = self.integration.OutEquipCoordinator(self.hass, self.entry)
         for state in ("on", "unknown", "unavailable"):
             self.state.state = state
-            with patch.object(self.integration, "BleakClient") as client:
+            with patch.object(self.integration, "establish_connection") as client:
                 with self.assertRaises(self.integration.HomeAssistantError):
                     await coordinator.exchange()
                 client.assert_not_called()
@@ -86,31 +86,49 @@ class TestCoordinator(unittest.IsolatedAsyncioTestCase):
     async def test_busy_does_not_queue_an_operation(self):
         coordinator = self.integration.OutEquipCoordinator(self.hass, self.entry)
         async with coordinator.lock:
-            with patch.object(self.integration, "BleakClient") as client:
+            with patch.object(self.integration, "establish_connection") as client:
                 with self.assertRaises(self.integration.HomeAssistantError):
                     await coordinator.exchange()
                 client.assert_not_called()
 
     async def test_connection_is_closed_after_success(self):
         coordinator = self.integration.OutEquipCoordinator(self.hass, self.entry)
-        class FakeClient:
-            entered = False
-            exited = False
-            def __init__(self, device, timeout): pass
-            async def __aenter__(self): FakeClient.entered = True; return self
-            async def __aexit__(self, *args): FakeClient.exited = True
+        client = types.SimpleNamespace(disconnect=AsyncMock())
         class FakeSession:
             def __init__(self, client, gate): self.gate = gate
             async def start(self): self.gate()
             async def snapshot(self): return types.SimpleNamespace(observed_at=0)
-        with patch.object(self.integration, "BleakClient", FakeClient), patch.object(self.integration, "Session", FakeSession):
+        with patch.object(self.integration, "establish_connection", AsyncMock(return_value=client)) as connect, patch.object(self.integration, "Session", FakeSession):
             await coordinator.exchange()
-        self.assertTrue(FakeClient.entered and FakeClient.exited)
+        connect.assert_awaited_once()
+        self.assertEqual(connect.await_args.kwargs["max_attempts"], 2)
+        client.disconnect.assert_awaited_once()
+
+    async def test_ignition_change_during_connect_disconnects_before_protocol(self):
+        coordinator = self.integration.OutEquipCoordinator(self.hass, self.entry)
+        client = types.SimpleNamespace(disconnect=AsyncMock())
+        async def connect(*args, **kwargs):
+            self.state.state = "on"
+            return client
+        with patch.object(self.integration, "establish_connection", connect), patch.object(self.integration, "Session") as session:
+            with self.assertRaises(self.integration.HomeAssistantError):
+                await coordinator.exchange()
+            session.assert_not_called()
+        client.disconnect.assert_awaited_once()
+
+    async def test_connection_failure_does_not_start_protocol(self):
+        coordinator = self.integration.OutEquipCoordinator(self.hass, self.entry)
+        with patch.object(self.integration, "establish_connection", AsyncMock(side_effect=TimeoutError)) as connect, patch.object(self.integration, "Session") as session:
+            with self.assertRaises(self.integration.HomeAssistantError):
+                await coordinator.exchange()
+            connect.assert_awaited_once()
+            session.assert_not_called()
+        self.assertEqual(coordinator.stats["connect_failures"], 1)
 
     async def test_no_automatic_poll_without_gate(self):
         self.entry.data["ignition_entity"] = ""
         coordinator = self.integration.OutEquipCoordinator(self.hass, self.entry)
-        with patch.object(self.integration, "BleakClient") as client:
+        with patch.object(self.integration, "establish_connection") as client:
             await coordinator.poll(None)
             client.assert_not_called()
 
