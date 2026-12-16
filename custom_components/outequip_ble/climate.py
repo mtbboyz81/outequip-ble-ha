@@ -43,7 +43,8 @@ class OutEquipClimate(OutEquipEntity, ClimateEntity):
     def extra_state_attributes(self):
         return {'raw_mode': self.coordinator.value('mode'), 'state_fresh': self.coordinator.fresh,
                 'last_error': self.coordinator.last_error,
-                'command_pending': self.coordinator.command_pending}
+                'command_pending': self.coordinator.command_pending,
+                'supports_combined_climate': True}
 
     async def async_set_hvac_mode(self, hvac_mode):
         if hvac_mode != HVACMode.OFF and hvac_mode not in MODE_TO_RAW:
@@ -62,7 +63,14 @@ class OutEquipClimate(OutEquipEntity, ClimateEntity):
         temperature = kwargs.get(ATTR_TEMPERATURE)
         if temperature is None or int(temperature) != temperature or not 60 <= temperature <= 86:
             raise HomeAssistantError('Temperature must be a whole number from 60 to 86 °F')
-        async def operation(session): await session.write_verified(SETPOINT, int(temperature))
+        mode = kwargs.get('hvac_mode')
+        if mode is not None and mode not in MODE_TO_RAW:
+            raise HomeAssistantError('Combined command requires heat, cool or fan_only')
+        async def operation(session):
+            if mode is not None:
+                await session.write_verified(POWER, 2)
+                await session.write_verified(MODE, MODE_TO_RAW[mode])
+            await session.write_verified(SETPOINT, int(temperature))
         await self.coordinator.exchange(operation)
 
     async def async_set_fan_mode(self, fan_mode):
