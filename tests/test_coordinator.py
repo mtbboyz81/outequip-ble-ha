@@ -161,7 +161,7 @@ class TestCoordinator(unittest.IsolatedAsyncioTestCase):
         class FakeSession:
             def __init__(self, client, gate): self.gate = gate
             async def start(self): self.gate()
-            async def snapshot(self): return updated
+            async def command_snapshot(self, previous): return updated
         async def operation(session):
             self.assertIs(coordinator.data, prior)
             self.assertTrue(coordinator.command_pending)
