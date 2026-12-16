@@ -151,3 +151,37 @@ class TestCoordinator(unittest.IsolatedAsyncioTestCase):
         flow = importlib.import_module("outequip_test.config_flow")
         result = flow.schema({"ignition_entity": "binary_sensor.ignition"})({"address": "AA:BB:CC:DD:EE:FF"})
         self.assertEqual(result["poll_seconds"], 120)
+
+    async def test_verified_command_keeps_confirmed_snapshot_until_reply(self):
+        coordinator = self.integration.OutEquipCoordinator(self.hass, self.entry)
+        prior = types.SimpleNamespace(power=2, setpoint=67)
+        updated = types.SimpleNamespace(power=2, setpoint=68)
+        coordinator.data = prior
+        client = types.SimpleNamespace(disconnect=AsyncMock())
+        class FakeSession:
+            def __init__(self, client, gate): self.gate = gate
+            async def start(self): self.gate()
+            async def snapshot(self): return updated
+        async def operation(session):
+            self.assertIs(coordinator.data, prior)
+            self.assertTrue(coordinator.command_pending)
+        with patch.object(self.integration, "establish_connection", AsyncMock(return_value=client)), patch.object(self.integration, "Session", FakeSession):
+            await coordinator.exchange(operation)
+        self.assertIs(coordinator.data, updated)
+        self.assertFalse(coordinator.command_pending)
+
+    async def test_failed_command_invalidates_uncertain_snapshot(self):
+        coordinator = self.integration.OutEquipCoordinator(self.hass, self.entry)
+        coordinator.data = types.SimpleNamespace(power=2, setpoint=67)
+        client = types.SimpleNamespace(disconnect=AsyncMock())
+        class FakeSession:
+            def __init__(self, client, gate): self.gate = gate
+            async def start(self): self.gate()
+        async def operation(session):
+            self.assertTrue(coordinator.command_pending)
+            raise TimeoutError("verification failed")
+        with patch.object(self.integration, "establish_connection", AsyncMock(return_value=client)), patch.object(self.integration, "Session", FakeSession):
+            with self.assertRaises(self.integration.HomeAssistantError):
+                await coordinator.exchange(operation)
+        self.assertIsNone(coordinator.data)
+        self.assertFalse(coordinator.command_pending)

@@ -33,6 +33,7 @@ class OutEquipCoordinator(DataUpdateCoordinator):
         self.lock = asyncio.Lock()
         self.data = None
         self.last_error = None
+        self.command_pending = False
         self.closed = False
         self.last_success = None
         self.last_capture = None
@@ -135,9 +136,11 @@ class OutEquipCoordinator(DataUpdateCoordinator):
                             if operation is not None:
                                 operation_started = True
                                 # Any command can leave uncertain equipment state on failure.
-                                self.async_set_updated_data(None)
+                                self.command_pending = True
+                                self.async_update_listeners()
                                 await operation(session)
                             result = await session.snapshot()
+                self.command_pending = False
                 self.last_error = None
                 self.stats['sessions_ok'] += 1
                 if capture:
@@ -148,6 +151,7 @@ class OutEquipCoordinator(DataUpdateCoordinator):
                     self.last_success = time.time()
                     self.async_set_updated_data(self.merge_snapshot(result, previous if operation is None else None))
             except (Exception, asyncio.CancelledError) as err:
+                self.command_pending = False
                 self.last_error = str(err) or type(err).__name__
                 self.stats['sessions_failed'] += 1
                 if operation_started: self.async_set_updated_data(None)
@@ -156,6 +160,7 @@ class OutEquipCoordinator(DataUpdateCoordinator):
                 uncertainty = ' Requested change may have been applied; refresh equipment state.' if operation_started else ''
                 raise HomeAssistantError(f'OutEquip: {self.last_error}.{uncertainty}') from err
             finally:
+                self.command_pending = False
                 if session is not None:
                     for name, count in getattr(session, 'stats', {}).items():
                         self.stats[name] += count

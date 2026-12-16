@@ -42,7 +42,8 @@ class OutEquipClimate(OutEquipEntity, ClimateEntity):
     @property
     def extra_state_attributes(self):
         return {'raw_mode': self.coordinator.value('mode'), 'state_fresh': self.coordinator.fresh,
-                'last_error': self.coordinator.last_error}
+                'last_error': self.coordinator.last_error,
+                'command_pending': self.coordinator.command_pending}
 
     async def async_set_hvac_mode(self, hvac_mode):
         if hvac_mode != HVACMode.OFF and hvac_mode not in MODE_TO_RAW:
