@@ -7,7 +7,7 @@ import asyncio
 import logging
 import time
 
-from bleak import BleakClient
+from bleak_retry_connector import BleakClientWithServiceCache, establish_connection
 from homeassistant.components import bluetooth
 from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant
@@ -86,28 +86,33 @@ class OutEquipCoordinator(DataUpdateCoordinator):
                 times[name] = previous.field_times[name]
         return replace(snapshot, field_times=times, **updates)
 
+    async def _disconnect(self, client):
+        async with asyncio.timeout(5):
+            await client.disconnect()
+
     async def connect(self, stack, automatic):
-        # Retry connection establishment ONLY, before any protocol operation.
-        for attempt in range(2):
-            self.check_allowed(automatic)
-            device = bluetooth.async_ble_device_from_address(self.hass, self.address, connectable=True)
-            if device is None:
-                raise ProtocolError('AC address is not available from a connectable scanner')
-            self.stats['connect_attempts'] += 1
-            client = BleakClient(device, timeout=12.0)
-            try:
-                async with asyncio.timeout(15):
-                    return await stack.enter_async_context(client)
-            except (Exception, asyncio.CancelledError) as failure:
-                self.stats['connect_failures'] += 1
-                # A failed __aenter__ is not registered with the exit stack.
-                try:
-                    async with asyncio.timeout(5):
-                        await client.disconnect()
-                except Exception as err:
-                    raise ProtocolError('Connection cleanup failed; retry suppressed') from err
-                if attempt or isinstance(failure, asyncio.CancelledError): raise
-                await asyncio.sleep(1.0)
+        # Use HA's retry connector for transport establishment only. Never
+        # retry a protocol operation or a setting write.
+        self.check_allowed(automatic)
+        device = bluetooth.async_ble_device_from_address(self.hass, self.address, connectable=True)
+        if device is None:
+            raise ProtocolError('AC address is not available from a connectable scanner')
+        # These counters count connector invocations, not its internal attempts.
+        self.stats['connect_attempts'] += 1
+        try:
+            async with asyncio.timeout(30):
+                client = await establish_connection(
+                    BleakClientWithServiceCache, device, self.address,
+                    max_attempts=2, timeout=12.0,
+                )
+        except (Exception, asyncio.CancelledError):
+            self.stats['connect_failures'] += 1
+            raise
+        # Register cleanup before checking the gate again: ignition may have
+        # changed while the retry connector was awaiting a connection.
+        stack.push_async_callback(self._disconnect, client)
+        self.check_allowed(automatic)
+        return client
 
     async def exchange(self, operation=None, *, automatic=False, capture=False):
         if self.lock.locked():
