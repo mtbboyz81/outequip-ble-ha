@@ -1,10 +1,14 @@
 # Validation record and hardware test plan
 
-## Evidence
+## Current evidence — 2026-12-16
+
+Dev.5 (source baseline cfeb27896f82a150a61b7b01e339f47e893d055b) has been loaded on an owner HA installation. Live status confirmed combined-climate capability, fresh telemetry and repeated successful BLE sessions and frame exchanges. Owner reported a supervised combined preconditioning start and manual cancellation. This supports a limited read/control feasibility result, not independent physical verification of every register, long-duration reliability, multi-client operation, local shutdown during HA failure, or a certified safety controller. No private installation details are published here. The tests below remain a staged commissioning plan, not a completed checklist.
+
+## Historical evidence
 
 - 0.1.0 physical read test: project owner reports correct status after pressing manual refresh, 2026-12-14.
 - 0.2.0-dev.1: Python source compilation and 17 newly added host-side simulation tests executed locally. See TEST_RESULTS.txt. HA interfaces are minimal test stubs, not the real HA libraries. The existing baseline tests need to be rerun in the local repository with their dependencies.
-- Not yet validated: candidate BLE reads, automatic polling, HA entity loading, retries on real adapters, standby current, controller handoff, all physical writes, proxy compatibility. No old Elecrow logs were directly reviewed in this increment.
+- At dev.1 these were not yet validated: candidate BLE reads, automatic polling, HA entity loading, retries on real adapters, standby current, controller handoff, all physical writes, proxy compatibility. Later read/runtime evidence above supersedes the first three as blanket unknowns. No old Elecrow logs were directly reviewed in this increment.
 
 ## Hardware test sequence
 

@@ -1,5 +1,10 @@
-sed: custom-integrations/outequip/CHANGELOG.md: No such file or directory
 # Changelog
+
+## 0.2.0-dev.5 — current development baseline, 2026-12-16
+
+- Combined guarded climate power/mode/target requests in one connection with verified readbacks.
+- Prioritize one waiting command over polling; preserve field timestamps and report transport phase timings.
+- Loaded and observed on one real HA installation, including repeated successful polls. No blanket hardware acceptance, independent unattended timeout, or multi-client guarantee. See VALIDATION.md.
 
 ## 0.2.0-dev.1 — 2026-12-14
 

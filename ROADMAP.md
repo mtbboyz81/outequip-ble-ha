@@ -12,7 +12,11 @@ Baseline: public `mtbboyz81/outequip-ble-ha`, commit `3733449ca2cdb0c0dcadfdf143
 | 0.9.0 | Public beta | Discovery, capability detection, supported model matrix, actual HA library tests, HACS release/install/update testing |
 | 1.0.0 | Production | Documented verified features, stable entity identities, extended hardware validation and no unintended commands |
 
-## 0.2.0 development increment 1
+## Current development boundary — 2026-12-16
+
+Dev.5 is the current observed installation baseline on one unit. Repeated live polls, HA loading and combined climate capability have been observed; owner-supervised start/cancel reported. Full physical validation and independent timeout remain open. Retain per-transaction BLE ownership and ignition safeguards until a single local control owner and handoff have been verified. Priority scheduling is now implemented for a waiting command; persistent connection, proxy/coexistence, ECO and broader register support are not established. See VALIDATION.md.
+
+## 0.2.0 development increment 1 (historical)
 
 Implemented in overlay: complete known register registry, opt-in candidate capture, protocol counters, field ages, bounded connection-establishment retry, failed-poll backoff, no automatic command replay, and a guarded 120-second recommended polling interval when a trusted ignition binary sensor is configured. Without an interlock, polling remains disabled. Freshness expires at 300 seconds, allowing a missed two-minute poll without immediately blanking the climate card. Manual requests during a transaction are still rejected rather than queued; priority scheduling is deferred until coexistence is validated. Candidate captures are separate from routine refresh and only expose raw readings. No new writes.
 
