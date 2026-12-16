@@ -159,6 +159,35 @@ class TestProtocol(unittest.IsolatedAsyncioTestCase):
                 await self.session.write_verified(protocol.POWER, 1)
         self.assertEqual(self.client.writes, [(1, 0)])
 
+    async def test_command_snapshot_reuses_verified_core_and_skips_environment(self):
+        await self.session.start()
+        await self.session.write_verified(protocol.SETPOINT, 74)
+        count = len(self.client.writes)
+        snap = await self.session.command_snapshot(object())
+        self.assertEqual(snap.setpoint, 74)
+        self.assertEqual(snap.power, 2)
+        self.assertEqual(self.client.writes[count:], [(protocol.MODE, 0), (protocol.FAN, 0)])
+        self.assertNotIn('intake', snap.field_times)
+
+    async def test_power_change_invalidates_previous_mode_read(self):
+        self.client.values[1] = 1
+        await self.session.start()
+        await self.session.read(protocol.MODE)
+        await self.session.write_verified(protocol.POWER, 2)
+        self.client.values[2] = 2
+        snap = await self.session.command_snapshot(object())
+        self.assertEqual(snap.mode, 2)
+
+    async def test_combined_order_uses_one_session_and_verifies_each_write(self):
+        self.client.values[1] = 1
+        await self.session.start()
+        await self.session.write_verified(protocol.POWER, 2)
+        await self.session.write_verified(protocol.MODE, 2)
+        await self.session.write_verified(protocol.SETPOINT, 68)
+        snap = await self.session.command_snapshot(object())
+        self.assertEqual((snap.power, snap.mode, snap.setpoint), (2, 2, 68))
+        self.assertEqual([w for w in self.client.writes if w[1]], [(1,2),(2,2),(3,68)])
+
 
 if __name__ == "__main__":
     unittest.main()

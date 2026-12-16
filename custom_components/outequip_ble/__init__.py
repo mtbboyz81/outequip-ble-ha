@@ -1,6 +1,6 @@
 """OutEquip BLE integration. Installation never changes equipment settings."""
 from __future__ import annotations
-from contextlib import AsyncExitStack
+from contextlib import AsyncExitStack, asynccontextmanager
 from dataclasses import replace
 from datetime import timedelta
 import asyncio
@@ -23,6 +23,10 @@ PLATFORMS = [Platform.CLIMATE, Platform.SENSOR, Platform.BUTTON]
 FIELD_NAMES = ('power', 'mode', 'setpoint', 'fan', 'intake', 'outlet', 'voltage')
 
 
+class PollYield(ProtocolError):
+    """Read-only poll yielded to a waiting command."""
+
+
 class OutEquipCoordinator(DataUpdateCoordinator):
     def __init__(self, hass, entry):
         super().__init__(hass, _LOGGER, name='OutEquip BLE')
@@ -31,6 +35,8 @@ class OutEquipCoordinator(DataUpdateCoordinator):
         self.gate = entry.options.get(CONF_IGNITION_ENTITY, entry.data.get(CONF_IGNITION_ENTITY, ''))
         self.period = entry.options.get(CONF_POLL_SECONDS, entry.data.get(CONF_POLL_SECONDS, DEFAULT_POLL_SECONDS if self.gate else 0))
         self.lock = asyncio.Lock()
+        self.automatic_active = False
+        self.command_waiting = False
         self.data = None
         self.last_error = None
         self.command_pending = False
@@ -41,11 +47,15 @@ class OutEquipCoordinator(DataUpdateCoordinator):
         self.stats = dict(sessions_ok=0, sessions_failed=0, connect_attempts=0, connect_failures=0,
                           frames_tx=0, frames_rx=0, invalid_frames=0, unrelated_frames=0,
                           timeouts=0, dropped_frames=0, polls_skipped=0)
+        self.stats.update(last_wait_ms=None, last_connect_ms=None, last_setup_ms=None,
+                          last_operation_ms=None, last_snapshot_ms=None, last_disconnect_ms=None,
+                          last_transaction_ms=None, last_transaction_kind=None, polls_yielded=0)
         self.poll_failures = 0
         self.next_poll = 0.0
 
     def check_allowed(self, automatic=False):
         if self.closed: raise ProtocolError('Integration is unloading; connection blocked')
+        if automatic and self.command_waiting: raise PollYield('Poll yielded to command')
         if automatic and not self.gate:
             raise ProtocolError('Automatic polling requires a configured ignition interlock')
         if self.gate:
@@ -77,7 +87,7 @@ class OutEquipCoordinator(DataUpdateCoordinator):
         return bluetooth.async_address_present(self.hass, self.address, connectable=True)
 
     def merge_snapshot(self, snapshot, previous):
-        # Only read-only refreshes may retain missing fields from previous observations.
+        # Only environmental fields may retain their original observation timestamps.
         if previous is None or not hasattr(snapshot, 'field_times'): return snapshot
         times = dict(snapshot.field_times)
         updates = {}
@@ -88,8 +98,12 @@ class OutEquipCoordinator(DataUpdateCoordinator):
         return replace(snapshot, field_times=times, **updates)
 
     async def _disconnect(self, client):
-        async with asyncio.timeout(5):
-            await client.disconnect()
+        started = time.monotonic()
+        try:
+            async with asyncio.timeout(5):
+                await client.disconnect()
+        finally:
+            self.stats['last_disconnect_ms'] = round((time.monotonic()-started)*1000)
 
     async def connect(self, stack, automatic):
         # Use HA's retry connector for transport establishment only. Never
@@ -115,20 +129,53 @@ class OutEquipCoordinator(DataUpdateCoordinator):
         self.check_allowed(automatic)
         return client
 
-    async def exchange(self, operation=None, *, automatic=False, capture=False):
+    @asynccontextmanager
+    async def transaction_slot(self, operation, automatic):
+        started = time.monotonic()
         if self.lock.locked():
-            raise HomeAssistantError('OutEquip is busy; request was not queued')
-        async with self.lock:
+            if operation is None or not self.automatic_active or self.command_waiting:
+                raise HomeAssistantError('OutEquip is busy; request was not queued')
+            self.command_waiting = True
+            try:
+                async with asyncio.timeout(35):
+                    await self.lock.acquire()
+            except TimeoutError as err:
+                raise HomeAssistantError('OutEquip read-only poll did not release connection') from err
+            finally:
+                self.command_waiting = False
+        else:
+            await self.lock.acquire()
+        self.automatic_active = automatic
+        self.stats['last_wait_ms'] = round((time.monotonic()-started)*1000)
+        try:
+            yield
+        finally:
+            self.automatic_active = False
+            self.lock.release()
+
+    async def exchange(self, operation=None, *, automatic=False, capture=False):
+        async with self.transaction_slot(operation, automatic):
+            started = time.monotonic()
+            self.stats['last_transaction_kind'] = 'command' if operation is not None else 'capture' if capture else 'poll' if automatic else 'refresh'
+            for field in ('last_connect_ms','last_setup_ms','last_operation_ms','last_snapshot_ms','last_disconnect_ms'):
+                self.stats[field] = None
             previous = self.data
             session = None
             operation_started = False
             try:
                 self.check_allowed(automatic)
+                if operation is not None:
+                    self.command_pending = True
+                    self.async_update_listeners()
                 async with asyncio.timeout(85 if capture else 70):
                     async with AsyncExitStack() as stack:
+                        phase = time.monotonic()
                         client = await self.connect(stack, automatic)
+                        self.stats['last_connect_ms'] = round((time.monotonic()-phase)*1000)
+                        phase = time.monotonic()
                         session = Session(client, lambda: self.check_allowed(automatic))
                         await session.start()
+                        self.stats['last_setup_ms'] = round((time.monotonic()-phase)*1000)
                         if capture:
                             await session.read(1)  # require a valid power reply first
                             result = await session.capture_candidates()
@@ -136,10 +183,12 @@ class OutEquipCoordinator(DataUpdateCoordinator):
                             if operation is not None:
                                 operation_started = True
                                 # Any command can leave uncertain equipment state on failure.
-                                self.command_pending = True
-                                self.async_update_listeners()
+                                phase = time.monotonic()
                                 await operation(session)
-                            result = await session.snapshot()
+                                self.stats['last_operation_ms'] = round((time.monotonic()-phase)*1000)
+                            phase = time.monotonic()
+                            result = await session.command_snapshot(previous) if operation is not None else await session.snapshot()
+                            self.stats['last_snapshot_ms'] = round((time.monotonic()-phase)*1000)
                 self.command_pending = False
                 self.last_error = None
                 self.stats['sessions_ok'] += 1
@@ -149,7 +198,10 @@ class OutEquipCoordinator(DataUpdateCoordinator):
                     self.async_update_listeners()
                 else:
                     self.last_success = time.time()
-                    self.async_set_updated_data(self.merge_snapshot(result, previous if operation is None else None))
+                    self.async_set_updated_data(self.merge_snapshot(result, previous))
+            except PollYield:
+                self.stats['polls_yielded'] += 1
+                self.stats['polls_skipped'] += 1
             except (Exception, asyncio.CancelledError) as err:
                 self.command_pending = False
                 self.last_error = str(err) or type(err).__name__
@@ -160,6 +212,7 @@ class OutEquipCoordinator(DataUpdateCoordinator):
                 uncertainty = ' Requested change may have been applied; refresh equipment state.' if operation_started else ''
                 raise HomeAssistantError(f'OutEquip: {self.last_error}.{uncertainty}') from err
             finally:
+                self.stats['last_transaction_ms'] = round((time.monotonic()-started)*1000)
                 self.command_pending = False
                 if session is not None:
                     for name, count in getattr(session, 'stats', {}).items():
@@ -167,7 +220,7 @@ class OutEquipCoordinator(DataUpdateCoordinator):
                 self.async_update_listeners()
 
     async def poll(self, _now):
-        if self.lock.locked() or time.monotonic() < self.next_poll:
+        if self.lock.locked() or self.command_waiting or time.monotonic() < self.next_poll:
             self.stats['polls_skipped'] += 1
             return
         try:

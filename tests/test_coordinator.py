@@ -161,7 +161,7 @@ class TestCoordinator(unittest.IsolatedAsyncioTestCase):
         class FakeSession:
             def __init__(self, client, gate): self.gate = gate
             async def start(self): self.gate()
-            async def snapshot(self): return updated
+            async def command_snapshot(self, previous): return updated
         async def operation(session):
             self.assertIs(coordinator.data, prior)
             self.assertTrue(coordinator.command_pending)
@@ -185,3 +185,32 @@ class TestCoordinator(unittest.IsolatedAsyncioTestCase):
                 await coordinator.exchange(operation)
         self.assertIsNone(coordinator.data)
         self.assertFalse(coordinator.command_pending)
+
+    async def test_command_waits_for_read_only_poll_to_yield(self):
+        coordinator = self.integration.OutEquipCoordinator(self.hass, self.entry)
+        entered = asyncio.Event()
+        attempted = asyncio.Event()
+        client = types.SimpleNamespace(disconnect=AsyncMock())
+        integration = self.integration
+        class FakeSession:
+            def __init__(self, client, gate): self.gate = gate
+            async def start(self): self.gate()
+            async def snapshot(self):
+                entered.set()
+                await attempted.wait()
+                await asyncio.sleep(0)
+                self.gate()
+            async def command_snapshot(self, previous):
+                return types.SimpleNamespace(observed_at=0)
+        async def operation(session):
+            self.assertTrue(coordinator.command_pending)
+        with patch.object(integration, "establish_connection", AsyncMock(return_value=client)), patch.object(integration, "Session", FakeSession):
+            poll = asyncio.create_task(coordinator.exchange(automatic=True))
+            await entered.wait()
+            attempted.set()
+            await coordinator.exchange(operation)
+            await poll
+        self.assertEqual(coordinator.stats["polls_yielded"], 1)
+        self.assertEqual(coordinator.stats["sessions_failed"], 0)
+        self.assertEqual(coordinator.stats["sessions_ok"], 1)
+        self.assertEqual(client.disconnect.await_count, 2)

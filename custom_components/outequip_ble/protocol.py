@@ -90,6 +90,8 @@ class Session:
         self.client, self.check_allowed = client, check_allowed
         self._queue: asyncio.Queue[bytes] = asyncio.Queue(maxsize=128)
         self._last_tx = 0.0
+        self.readings = {}
+        self.field_times = {}
         self._tx = None
         self._response = True
         self.stats = dict(frames_tx=0, frames_rx=0, invalid_frames=0, unrelated_frames=0, timeouts=0, dropped_frames=0)
@@ -147,6 +149,8 @@ class Session:
                 self.stats['unrelated_frames'] += 1
                 continue
             if not validate_field(*packet): raise ProtocolError(f'Invalid response for field {key}')
+            self.readings[key] = packet[1]
+            self.field_times[REGISTERS[key].name] = time.monotonic()
             return packet[1]
 
     async def write_verified(self, key, value):
@@ -154,6 +158,11 @@ class Session:
         if key != POWER and await self.read(POWER) != 2:
             raise ProtocolError('AC is off; dependent command was not sent')
         if await self.read(key) == value: return
+        # Changed power/mode may alter dependent settings; discard pre-write observations.
+        invalidate = FIELDS if key in (POWER, MODE) else (key,)
+        for field in invalidate:
+            self.readings.pop(field, None)
+            self.field_times.pop(REGISTERS[field].name, None)
         self._drain()
         await self._send(key, value)
         await asyncio.sleep(SETTLE)
@@ -162,12 +171,16 @@ class Session:
         second = await self.read(key)
         if first != value or second != value: raise ProtocolError(f'Field {key} change was not confirmed')
 
-    async def snapshot(self):
+    async def snapshot(self, *, reuse=False, core_only=False):
         readings, times = {}, {}
         for key in FIELDS:
+            if core_only and key not in (POWER, MODE, SETPOINT, FAN):
+                readings[key] = None
+                continue
             try:
-                readings[key] = await self.read(key)
-                times[REGISTERS[key].name] = time.monotonic()
+                self.check_allowed()
+                readings[key] = self.readings[key] if reuse and key in self.readings else await self.read(key)
+                times[REGISTERS[key].name] = self.field_times[REGISTERS[key].name]
             except ProtocolError:
                 self.check_allowed()
                 if key == POWER: raise
@@ -178,6 +191,11 @@ class Session:
         return Snapshot(readings[POWER], readings[MODE], readings[SETPOINT], readings[FAN],
                         signed(readings[INTAKE]), signed(readings[OUTLET]),
                         None if voltage is None else voltage/10, times['power'], times)
+
+    async def command_snapshot(self, previous):
+        # Reuse only this transaction's verified observations. Prior environmental
+        # data retains original timestamps in the coordinator, never refreshed by writes.
+        return await self.snapshot(reuse=True, core_only=previous is not None)
 
     async def capture_candidates(self):
         """Explicit diagnostics only. Never initialize or write candidate registers."""
