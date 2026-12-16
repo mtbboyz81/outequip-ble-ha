@@ -29,3 +29,7 @@ Candidate register values are raw and unverified. The capture button is disabled
 ## 0.2.0-dev.2 guarded polling
 
 When a verified ignition interlock is configured, the setup/options flow recommends a 120-second read-only refresh interval. Without an interlock, polling remains disabled. The five-minute freshness window allows a missed poll without immediately blanking the climate card. Polling and dial coexistence still require supervised hardware validation.
+
+## 0.2.0-dev.5 latency candidate
+
+Commands reuse verified same-session control readings and omit unrelated environmental queries when prior telemetry exists, keeping original field timestamps. `climate.set_temperature` may include `hvac_mode` to issue verified power, mode and target changes in one connection. Read-only polls yield at protocol checks to one waiting command; overlapping writes remain rejected, not replayed. Communication diagnostics report transaction phase timings in milliseconds. Dual readbacks, conservative delays and ignition interlock remain unchanged. Hardware latency and multi-client behavior require supervised validation; no persistent connection or independent dial transport yet.
